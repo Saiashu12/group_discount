@@ -1,0 +1,32 @@
+query CartInput {
+  cart {
+    buyerIdentity {
+      customer {
+        id
+        metafield(namespace: "custom", key: "discount_group") {
+          value
+        }
+      }
+    }
+    lines {
+      id
+      cost {
+        subtotalAmount {
+          amount
+        }
+      }
+      merchandise {
+        __typename
+        ... on ProductVariant {
+          id
+        }
+      }
+    }
+  }
+  discount {
+    discountClasses
+    metafield(namespace: "group_discount", key: "config") {
+      value
+    }
+  }
+}
