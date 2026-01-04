@@ -6,24 +6,53 @@ import {
   useNavigation,
 } from "react-router";
 import { useState, useCallback } from "react";
-
-
-const discount_definition = `
-mutation {
-  metafieldDefinitionCreate(
-    definition: {
-      name: "Discount Group"
-      namespace: "group_discount"
-      key: "config"
-      type: "json"
-      ownerType: SHOP
+  
+async function discount_definition(admin) {
+  const res=await admin.graphql(`
+    mutation {
+      metafieldDefinitionCreate(
+        definition: {
+        name: "Discount Group"
+        namespace: "group_discount"
+        key: "config"
+        type: "json"
+        ownerType: SHOP
+        }
+      ) {
+        createdDefinition {
+          id
+          name
+        }
+        userErrors {
+          field
+          message
+          code
+        }
+      }
     }
-  ) {
-    userErrors { message }
-  }
-}
-`;
+    `);
 
+    const json=await res.json();
+    const errors=json.data.metafieldDefinitionCreate.userErrors;
+    if(errors.length>0){
+      return;
+    }
+    const createDiscount = await admin.graphql(`
+      mutation CreateShopDiscountFunction {
+      metafieldDefinitionCreate(
+      definition:{
+      name:"Discount Function"
+      namespace:"group_discount"
+      key:"config"
+      type:"json"
+      ownerType:SHOP
+    }) {
+      createDefinition
+      {
+      id
+      name
+    }}}`);
+}
 const shop_Id = `
   query {
     shop { id }
@@ -97,7 +126,6 @@ const update_discount = `
   }
 `;
 
-
 const Initial = {
   groups: [
     { group: "tier1", discount: 10 },
@@ -164,43 +192,7 @@ export async function action({ request }) {
   const discountId = form.get("discountId");
   const functionId = form.get("functionId");
   const shopId = form.get("shopId");
-
-  try {
-    const createDefinitionResponse = await admin.graphql(
-      `
-      mutation CreateCustomerDiscountGroupDefinition(
-        $definition: MetafieldDefinitionInput!
-      ) {
-        metafieldDefinitionCreate(definition: $definition) {
-          createdDefinition {
-            id
-            name
-            namespace
-            key
-            ownerType
-          }
-          userErrors {
-            field
-            message
-            code
-          }
-        }
-      }
-      `,
-      {
-        variables: {
-          definition: {
-            namespace: "custom",
-            key: "discount_group",
-            name: "Discount group",
-            description: "Which discount group this customer belongs to",
-            type: "single_line_text_field",
-            ownerType: "CUSTOMER",
-          },
-        },
-      },
-    );
-  } catch (err) {}
+  await discount_definition(admin);
 
   await admin.graphql(update_discount, {
     variables: {
@@ -211,7 +203,8 @@ export async function action({ request }) {
 
   if (discountId) {
     await admin.graphql(
-      `mutation ($id: ID!) {
+      `#graphql
+      mutation ($id: ID!) {
         discountAutomaticDelete(id: $id) {
           deletedAutomaticDiscountId
         }
@@ -222,7 +215,8 @@ export async function action({ request }) {
   }
 
   const result = await admin.graphql(
-    `mutation ($input: DiscountAutomaticAppInput!) {
+    `#graphql
+    mutation ($input: DiscountAutomaticAppInput!) {
       discountAutomaticAppCreate(automaticAppDiscount: $input) {
         automaticAppDiscount { discountId }
         userErrors { message }
@@ -252,6 +246,7 @@ export async function action({ request }) {
   const errors = json?.data?.discountAutomaticAppCreate?.userErrors || [];
 
   if (errors.length) {
+    console.error("discountAutomaticAppCreate errors", errors);
     return { success: false };
   }
 
@@ -332,7 +327,7 @@ export default function DiscountPage() {
               copy[i].discount = Number(e.target.value);
               setGroups(copy);
             }}
-            style={{ marginLeft: 8, marginBottom: 8,width: 80 }}  
+            style={{ marginLeft: 8, marginBottom: 8, width: 80 }}
           />
           {groups.length > 1 && (
             <button
