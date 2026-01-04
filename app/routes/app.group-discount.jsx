@@ -37,21 +37,6 @@ async function discount_definition(admin) {
     if(errors.length>0){
       return;
     }
-    const createDiscount = await admin.graphql(`
-      mutation CreateShopDiscountFunction {
-      metafieldDefinitionCreate(
-      definition:{
-      name:"Discount Function"
-      namespace:"group_discount"
-      key:"config"
-      type:"json"
-      ownerType:SHOP
-    }) {
-      createDefinition
-      {
-      id
-      name
-    }}}`);
 }
 const shop_Id = `
   query {
