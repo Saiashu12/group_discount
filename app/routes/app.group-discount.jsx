@@ -38,21 +38,37 @@ async function discount_definition(admin) {
       return;
     }
 }
-const shop_Id = `
-  query {
-    shop { id }
-  }
-`;
 
-const function_Id = `
+const Initial = {
+  groups: [
+    { group: "tier1", discount: 10 },
+    { group: "tier2", discount: 20 },
+    { group: "tier3", discount: 30 },
+  ],
+  excludedVariantIds: [],
+};
+
+export async function loader({ request }) {
+  const { admin } = await authenticate.admin(request);
+  const shopId = (await (await admin.graphql(`
+    query {
+      shop { id }
+  }`)).json()).data.shop.id;
+  const functionId =
+    (
+      await (await admin.graphql(`
   query {
     shopifyFunctions(first: 10) {
       nodes { id title }
     }
   }
-`;
+`)).json()
+    ).data.shopifyFunctions.nodes.find((f) => f.title === "discount-function")
+      ?.id || null;
 
-const get_discounts = `
+  const discountNode =
+    (
+      await (await admin.graphql(`
   query {
     discountNodes(first: 50) {
       nodes {
@@ -66,9 +82,14 @@ const get_discounts = `
       }
     }
   }
-`;
+`)).json()
+    ).data.discountNodes.nodes.find(
+      (n) =>
+        n.discount?.__typename === "DiscountAutomaticApp" &&
+        n.discount?.title === "Tier Discount Auto",
+    ) || null;
 
-const discount_details = `
+  const configValue = (await (await admin.graphql(`
   query {
     shop {
       metafield(namespace: "group_discount", key: "config") {
@@ -76,77 +97,26 @@ const discount_details = `
       }
     }
   }
-`;
-
-const allProducts = `
-  query {
-    products(first: 100) {
-      nodes {
-        id
-        title
-        variants(first: 50) {
+`)).json()).data.shop.metafield?.value;
+  const proDetails = await (await admin.graphql(`
+      query {
+        products(first: 100) {
           nodes {
             id
             title
+            variants(first: 50) {
+              nodes {
+                id
+                title
+              }
+            }
           }
         }
       }
-    }
-  }
-`;
-
-const update_discount = `
-  mutation ($ownerId: ID!, $value: String!) {
-    metafieldsSet(
-      metafields: [{
-        ownerId: $ownerId
-        namespace: "group_discount"
-        key: "config"
-        type: "json"
-        value: $value
-      }]
-    ) {
-      userErrors { message }
-    }
-  }
-`;
-
-const Initial = {
-  groups: [
-    { group: "tier1", discount: 10 },
-    { group: "tier2", discount: 20 },
-    { group: "tier3", discount: 30 },
-  ],
-  excludedVariantIds: [],
-};
-
-export async function loader({ request }) {
-  const { admin } = await authenticate.admin(request);
-
-  const shopId = (await (await admin.graphql(shop_Id)).json()).data.shop.id;
-
-  const functionId =
-    (
-      await (await admin.graphql(function_Id)).json()
-    ).data.shopifyFunctions.nodes.find((f) => f.title === "discount-function")
-      ?.id || null;
-
-  const discountNode =
-    (
-      await (await admin.graphql(get_discounts)).json()
-    ).data.discountNodes.nodes.find(
-      (n) =>
-        n.discount?.__typename === "DiscountAutomaticApp" &&
-        n.discount?.title === "Tier Discount Auto",
-    ) || null;
-
-  const configValue = (await (await admin.graphql(discount_details)).json())
-    .data.shop.metafield?.value;
-
-  const productsJson = await (await admin.graphql(allProducts)).json();
+    `)).json();
 
   const products = [];
-  productsJson.data.products.nodes.forEach((product) => {
+  proDetails.data.products.nodes.forEach((product) => {
     product.variants.nodes.forEach((variant) => {
       products.push({
         productId: product.id,
@@ -179,7 +149,20 @@ export async function action({ request }) {
   const shopId = form.get("shopId");
   await discount_definition(admin);
 
-  await admin.graphql(update_discount, {
+  await admin.graphql(`mutation ($ownerId: ID!, $value: String!) {
+    metafieldsSet(
+      metafields: [{
+        ownerId: $ownerId
+        namespace: "group_discount"
+        key: "config"
+        type: "json"
+        value: $value
+      }]
+    ) {
+      userErrors { message }
+    }
+  }
+`, {
     variables: {
       ownerId: shopId,
       value: JSON.stringify({ groups, excludedVariantIds }),
@@ -270,7 +253,6 @@ export default function DiscountPage() {
   const excludedProducts = products.filter((p) =>
     excludedVariantIds.includes(p.variantId),
   );
-
   const handleSubmit = () => {
     const fd = new FormData();
     fd.append("groups", JSON.stringify(groups));
@@ -280,7 +262,6 @@ export default function DiscountPage() {
     fd.append("shopId", shopId);
     submit(fd, { method: "post" });
   };
-
   const filteredProducts = products.filter((p) => {
     if (!search.trim()) return false;
     const q = search.toLowerCase();
@@ -325,16 +306,13 @@ export default function DiscountPage() {
           )}
         </div>
       ))}
-
       <button
         onClick={() => setGroups([...groups, { group: "", discount: 0 }])}
         style={{ marginTop: 16 }}
       >
         Add Tier
       </button>
-
       <h3 style={{ marginTop: 32 }}>Exclude Products</h3>
-
       <button onClick={() => setShowExcludeSearch(true)}>
         Exclude Product
       </button>
@@ -367,7 +345,6 @@ export default function DiscountPage() {
             >
               ✕
             </button>
-
             <div style={{ display: "flex", gap: 8 }}>
               <input
                 placeholder="Search products..."
@@ -377,7 +354,6 @@ export default function DiscountPage() {
               />
               <button>Search</button>
             </div>
-
             <div style={{ marginTop: 16, maxHeight: 300, overflowY: "auto" }}>
               {filteredProducts.map((p) => (
                 <div
@@ -425,13 +401,11 @@ export default function DiscountPage() {
           </tbody>
         </table>
       )}
-
       <div style={{ marginTop: 24 }}>
         <button onClick={handleSubmit} disabled={nav.state === "submitting"}>
           {discountExists ? "Save Discount" : "Create Discount"}
         </button>
       </div>
-
       {actionData?.success && <p>Saved successfully</p>}
     </div>
   );
